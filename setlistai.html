@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SetlistAI</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f7f7f5;
+    color: #1a1a1a;
+    max-width: 680px;
+    margin: 40px auto;
+    padding: 0 20px;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .header h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0;
+  }
+  .subtitle {
+    font-size: 13px;
+    color: #888;
+    margin: 0 0 24px;
+  }
+  .input-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+  input[type="text"] {
+    flex: 1;
+    height: 40px;
+    padding: 0 14px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    font-size: 14px;
+    outline: none;
+  }
+  input[type="text"]:focus {
+    border-color: #999;
+  }
+  button {
+    height: 40px;
+    padding: 0 18px;
+    background: #1a1a1a;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover { background: #333; }
+  button:disabled { background: #ccc; cursor: not-allowed; }
+  #status {
+    font-size: 13px;
+    color: #666;
+    margin-bottom: 12px;
+    min-height: 18px;
+  }
+  #status.error { color: #b23b3b; }
+  .badges {
+    display: none;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+  .badge.mood { background: #e6f0fb; color: #1a5da8; }
+  .badge.genre { background: #f0f0ee; color: #555; }
+  #results {
+    background: white;
+    border: 1px solid #eee;
+    border-radius: 12px;
+    padding: 0 20px;
+  }
+  .song-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid #f0f0f0;
+  }
+  .song-row:last-child { border-bottom: none; }
+  .song-name { font-weight: 600; font-size: 14px; margin: 0; }
+  .song-artist { font-size: 12px; color: #777; margin: 2px 0 0; }
+  .song-reason { font-size: 12px; color: #999; margin: 4px 0 0; }
+  .energy-tag {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .low { background: #e6f0fb; color: #1a5da8; }
+  .mid { background: #fdf1de; color: #96631a; }
+  .high { background: #fbe9e7; color: #b23b1f; }
+  .empty { font-size: 14px; color: #999; padding: 20px 0; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <span style="font-size:20px;">🎵</span>
+  <h1>SetlistAI</h1>
+</div>
+<p class="subtitle">Connects to your local server at 127.0.0.1:8000 — keep uvicorn running before using this page</p>
+
+<div class="input-row">
+  <input type="text" id="prompt-input" placeholder="high energy workout songs, rainy 2am coding..." />
+  <button id="go-btn">Find playlist</button>
+</div>
+
+<div id="status"></div>
+<div class="badges" id="badges"></div>
+<div id="results"></div>
+
+<script>
+const input = document.getElementById('prompt-input');
+const btn = document.getElementById('go-btn');
+const statusEl = document.getElementById('status');
+const badgesEl = document.getElementById('badges');
+const resultsEl = document.getElementById('results');
+
+function energyClass(e) {
+  if (e < 0.34) return { label: 'low energy', cls: 'low' };
+  if (e < 0.67) return { label: 'mid energy', cls: 'mid' };
+  return { label: 'high energy', cls: 'high' };
+}
+
+async function run() {
+  const prompt = input.value.trim();
+  if (!prompt) return;
+
+  btn.disabled = true;
+  resultsEl.innerHTML = '';
+  badgesEl.style.display = 'none';
+  statusEl.className = '';
+  statusEl.textContent = 'Thinking through your vibe...';
+
+  try {
+    const res = await fetch('http://127.0.0.1:8000/smart_playlist?prompt=' + encodeURIComponent(prompt));
+    if (!res.ok) throw new Error('Server responded with status ' + res.status);
+    const data = await res.json();
+
+    if (data.error) {
+      statusEl.className = 'error';
+      statusEl.textContent = data.error;
+      btn.disabled = false;
+      return;
+    }
+
+    statusEl.textContent = '';
+    badgesEl.style.display = 'flex';
+    badgesEl.innerHTML =
+      '<span class="badge mood">mood: ' + data.detected_mood + '</span>' +
+      (data.detected_genre ? '<span class="badge genre">genre: ' + data.detected_genre + '</span>' : '');
+
+    if (!data.songs || data.songs.length === 0) {
+      resultsEl.innerHTML = '<p class="empty">No matching tracks found — try a different phrasing.</p>';
+      btn.disabled = false;
+      return;
+    }
+
+    resultsEl.innerHTML = data.songs.map(s => {
+      const en = energyClass(s.energy);
+      return '<div class="song-row">' +
+        '<div>' +
+          '<p class="song-name">' + s.track_name + '</p>' +
+          '<p class="song-artist">' + s.artists + '</p>' +
+          '<p class="song-reason">' + s.reason + '</p>' +
+        '</div>' +
+        '<span class="energy-tag ' + en.cls + '">' + en.label + '</span>' +
+      '</div>';
+    }).join('');
+
+  } catch (err) {
+    statusEl.className = 'error';
+    statusEl.textContent = 'Could not reach localhost:8000 — is uvicorn running? Did you add the CORS middleware to main.py?';
+  }
+
+  btn.disabled = false;
+}
+
+btn.addEventListener('click', run);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+</script>
+
+</body>
+</html>
